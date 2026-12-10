@@ -1,0 +1,20 @@
+# Entornos virtuales y dependencias
+.venv/
+venv/
+node_modules/
+
+# Variables de entorno con claves privadas
+.env
+*.env.local
+
+# Compilados y cachés
+frontend/dist/
+*.tsbuildinfo
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.log
+
+# Bases de datos locales generadas en ejecución
+backend/data/*.db
+backend/data/*.sqlite
