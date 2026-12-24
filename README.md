@@ -19,12 +19,15 @@ Asistente de ventas conversacional con rostro de **capibara** diseñado para ate
 
 ## Tecnologías utilizadas
 
-### Frontend (Interfaz Web y Avatar 2.5D / 3D)
+### Frontend (Interfaz Web y Avatar 3D Blender / 2.5D)
 - **React 18 + TypeScript + Vite:** Interfaz reactiva con chat en vivo, micrófono, ticket de pedido editable y selector de fuente de datos.
 - **Three.js (`@react-three/fiber` + `@react-three/drei`):**
-  - **Modo `2.5D` (activo por defecto):** Rig animado estilo Live2D directamente sobre la ilustración del capibara ([capybara-25d.png](frontend/public/assets/capybara-25d.png)) con capas faciales independientes (párpados y mentón móvil) y deformación suave de vértices en tiempo real.
-  - **Modo `3D`:** Modelo geométrico procedural articulado en Three.js.
+  - **Modo `3D Blender` (activo por defecto):** Carga el modelo orgánico [capybara.glb](frontend/public/models/capybara.glb) generado con **Blender 5.3** (`useGLTF` + `useAnimations`), con esqueleto completo, 4 clips de animación (`Idle`, `Listening`, `Talking`, `Happy`) y *Shape Keys* reales (`mouthOpen`, `mouthO`, `mouthSmile`, `eyeBlink`) para *lip-sync* y parpadeo.
+  - **Modo `2.5D`:** Rig animado estilo Live2D directamente sobre la ilustración del capibara ([capybara-25d.png](frontend/public/assets/capybara-25d.png)) con capas faciales independientes (párpados y mentón móvil) y deformación suave de vértices en tiempo real.
 - **Web Speech API (`SpeechSynthesis` / `SpeechRecognition`) + Web Audio API (`AnalyserNode`):** Voz y escucha en español en el navegador, con canal listo para audio neuronal en streaming.
+
+### Pipeline de Modelado 3D (Blender + Python)
+- **Blender 5.3 (`bpy`) + [build_capybara_glb.py](scripts/build_capybara_glb.py):** Script reproducible que construye el cuerpo orgánico continuo (*Voxel Remesh* + suavizado), pinta los colores en vértices, ajusta el chaleco/cuello/corbata por *raycast*, crea los *Shape Keys* faciales y las animaciones esqueléticas, guardando tanto el editable [capybara.blend](assets/capybara.blend) como el exportado web [capybara.glb](frontend/public/models/capybara.glb).
 
 ### Backend (API, Catálogo Dual, Carrito y Adaptador IA)
 - **Python 3.12 + FastAPI + Uvicorn:** API REST rápida y tipada con **Pydantic v2** y **Pydantic Settings**.
@@ -45,7 +48,9 @@ Asistente de ventas conversacional con rostro de **capibara** diseñado para ate
 Avatar-IA/
 ├── ROADMAP.md                     # Plan estructurado de fases del proyecto
 ├── .env.example                   # Plantilla de variables de entorno
-├── assets/                        # Imágenes conceptuales de diseño del capibara
+├── assets/                        # Imágenes conceptuales y editable capybara.blend
+├── scripts/
+│   └── build_capybara_glb.py      # Generador 3D en Blender (malla, Shape Keys, rig, GLB)
 ├── backend/
 │   ├── requirements.txt
 │   ├── app/
@@ -57,14 +62,17 @@ Avatar-IA/
 │   │   └── ai/                    # Adaptadores Mock, Gemini y OpenAI + herramientas
 │   └── tests/                     # Pruebas automatizadas con pytest
 └── frontend/
-    ├── public/assets/             # Texturas y capas faciales del avatar 2.5D
+    ├── public/
+    │   ├── assets/                # Texturas y capas faciales del avatar 2.5D
+    │   └── models/capybara.glb    # Modelo 3D riggeado exportado desde Blender
     └── src/
         ├── App.tsx                # UI de chat, ticket en vivo y controles
         ├── hooks/useSpeechAvatar.ts
         └── components/
-            ├── Stage3D.tsx        # Escenario Three.js (selector 2.5D / 3D)
+            ├── Stage3D.tsx        # Escenario Three.js (selector 3D Blender / 2.5D)
+            ├── CapybaraGlb.tsx    # Cargador GLB con animaciones y Shape Keys de voz
             ├── Capybara25D.tsx    # Rig 2.5D con deformación, parpadeo y lip-sync
-            └── Capybara3D.tsx     # Modelo 3D geométrico alternativo
+            └── Capybara3D.tsx     # Modelo 3D geométrico procedural alternativo
 ```
 
 ---
@@ -96,4 +104,9 @@ Abre `http://localhost:5173` en tu navegador.
 ```powershell
 cd backend
 .\.venv\Scripts\python.exe -m pytest -v
+```
+
+### 5. Regenerar el modelo 3D desde Blender (opcional)
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python scripts\build_capybara_glb.py
 ```

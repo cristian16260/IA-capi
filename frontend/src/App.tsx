@@ -42,7 +42,7 @@ export default function App() {
     status: "open",
     order_code: null,
   });
-  const [avatarMode, setAvatarMode] = useState<AvatarMode>("25d");
+  const [avatarMode, setAvatarMode] = useState<AvatarMode>("3d");
   const [avatarState, setAvatarState] = useState<AvatarAnimationState>("idle");
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
@@ -234,17 +234,17 @@ export default function App() {
               <div className="segmented" style={{ background: "rgba(255,255,255,0.88)" }}>
                 <button
                   type="button"
+                  className={avatarMode === "3d" ? "active" : ""}
+                  onClick={() => setAvatarMode("3d")}
+                >
+                  3D Blender
+                </button>
+                <button
+                  type="button"
                   className={avatarMode === "25d" ? "active" : ""}
                   onClick={() => setAvatarMode("25d")}
                 >
                   2.5D
-                </button>
-                <button
-                  type="button"
-                  className={avatarMode === "3d" ? "active" : ""}
-                  onClick={() => setAvatarMode("3d")}
-                >
-                  3D
                 </button>
               </div>
             </div>
