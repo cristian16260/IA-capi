@@ -68,8 +68,7 @@ class MockSalesAIProvider(AIProvider):
                 items_txt = ", ".join(f"{i.quantity}x {i.name}" for i in cart.items)
                 reply = (
                     f"¡Excelente! Tu pedido {cart.order_code} quedó confirmado ({items_txt}). "
-                    f"El monto total a pagar es {sym} {cart.total_amount:.2f}. "
-                    "Puedes completar el pago en el ticket de la derecha. ¡Gracias por tu compra!"
+                    f"El total es {sym} {cart.total_amount:.2f}. ¡Gracias por tu compra!"
                 )
             else:
                 reply = f"{res['message']} Si quieres, pregúntame por nuestros productos disponibles."

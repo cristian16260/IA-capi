@@ -1,64 +1,89 @@
-import { ContactShadows, Environment, OrbitControls } from "@react-three/drei";
+import { ContactShadows, Environment, Lightformer, OrbitControls } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { Suspense } from "react";
+import * as THREE from "three";
 import type { AvatarAnimationState } from "../types";
-import { Capybara25D } from "./Capybara25D";
 import { CapybaraGlb } from "./CapybaraGlb";
 
-export type AvatarMode = "3d" | "25d";
-
 interface Stage3DProps {
-  mode: AvatarMode;
   animationState: AvatarAnimationState;
   sampleMouthEnergy: () => number;
+  onCelebrationEnd?: () => void;
 }
 
-export function Stage3D({ mode, animationState, sampleMouthEnergy }: Stage3DProps) {
-  const is25D = mode === "25d";
+/** Three-point studio built from local softboxes: no HDR download, works offline. */
+function StudioLights() {
+  return (
+    <>
+      <directionalLight
+        position={[-1.8, 3.4, 5]}
+        intensity={1.0}
+        color="#fffaf3"
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.02}
+        shadow-radius={12}
+        shadow-intensity={0.55}
+        shadow-camera-left={-1.4}
+        shadow-camera-right={1.4}
+        shadow-camera-top={2.2}
+        shadow-camera-bottom={-1.2}
+      />
+      <directionalLight position={[3.2, 2.6, -3]} intensity={1.3} color="#fff0dc" />
+      <Environment resolution={256} environmentIntensity={1.05}>
+        <color attach="background" args={["#cfd0d4"]} />
+        <Lightformer form="rect" intensity={3.2} color="#fff6ea" position={[-3, 3, 4]} scale={[3, 3, 1]} />
+        <Lightformer form="rect" intensity={1.3} color="#dfeaff" position={[4, 1.5, 3]} scale={[2.5, 4, 1]} />
+        <Lightformer form="rect" intensity={2.2} color="#ffffff" position={[0, 5, -1]} rotation-x={Math.PI / 2} scale={[5, 4, 1]} />
+      </Environment>
+    </>
+  );
+}
 
+function Podium() {
+  return (
+    <group>
+      <mesh position={[0, -0.05, 0]} receiveShadow>
+        <cylinderGeometry args={[0.72, 0.75, 0.1, 96]} />
+        <meshStandardMaterial color="#fffaf2" roughness={0.75} />
+      </mesh>
+      <mesh position={[0, -0.13, 0]} receiveShadow>
+        <cylinderGeometry args={[0.86, 0.89, 0.07, 96]} />
+        <meshStandardMaterial color="#e6d8c4" roughness={0.8} />
+      </mesh>
+      <ContactShadows position={[0, 0.003, 0]} opacity={0.45} scale={1.8} blur={2.2} far={0.8} color="#5a3a22" />
+    </group>
+  );
+}
+
+export function Stage3D({ animationState, sampleMouthEnergy, onCelebrationEnd }: Stage3DProps) {
   return (
     <Canvas
       shadows
       dpr={[1, 2]}
-      camera={{ position: [0, 1.24, is25D ? 4.2 : 4.35], fov: 36 }}
+      // Neutral keeps the brand colours; the default ACES curve washes out the fur
+      gl={{ alpha: true, antialias: true, toneMapping: THREE.NeutralToneMapping }}
+      camera={{ position: [0, 1.24, 4.35], fov: 36 }}
       style={{ width: "100%", height: "100%" }}
     >
-      <color attach="background" args={["#edf1f6"]} />
-      <ambientLight intensity={0.95} />
-      <directionalLight
-        position={[3, 5, 4.5]}
-        intensity={1.05}
-        castShadow
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
-      />
-      <directionalLight position={[-3.5, 2.5, 2.5]} intensity={0.48} color="#fff7ed" />
-      <directionalLight position={[0, 2, -4]} intensity={0.35} color="#dbeafe" />
-
       <Suspense fallback={null}>
-        {is25D ? (
-          <Capybara25D animationState={animationState} sampleMouthEnergy={sampleMouthEnergy} />
-        ) : (
-          <CapybaraGlb animationState={animationState} sampleMouthEnergy={sampleMouthEnergy} />
-        )}
+        <StudioLights />
+        <CapybaraGlb
+          animationState={animationState}
+          sampleMouthEnergy={sampleMouthEnergy}
+          onCelebrationEnd={onCelebrationEnd}
+        />
+        <Podium />
       </Suspense>
 
-      {!is25D && (
-        <>
-          <ContactShadows position={[0, 0.005, 0]} opacity={0.28} scale={4.2} blur={2.4} far={2.2} />
-          <Environment preset="apartment" environmentIntensity={0.5} />
-        </>
-      )}
-
       <OrbitControls
-        target={[0, 1.02, 0]}
+        target={[0, 0.98, 0]}
         enablePan={false}
-        minDistance={2.5}
+        minDistance={2.2}
         maxDistance={5.5}
-        minAzimuthAngle={is25D ? -Math.PI / 8 : -Infinity}
-        maxAzimuthAngle={is25D ? Math.PI / 8 : Infinity}
-        minPolarAngle={is25D ? Math.PI / 2.3 : Math.PI / 3.3}
-        maxPolarAngle={is25D ? Math.PI / 1.85 : Math.PI / 1.95}
+        minPolarAngle={Math.PI / 3.3}
+        maxPolarAngle={Math.PI / 1.95}
       />
     </Canvas>
   );

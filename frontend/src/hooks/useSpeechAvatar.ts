@@ -33,6 +33,7 @@ export function useSpeechAvatar(
   const audioCtxRef = useRef<AudioContext | null>(null);
   const freqBufferRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
   const speechPulseTimerRef = useRef<number | null>(null);
+  const silentTimerRef = useRef<number | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
 
   const micSupported =
@@ -40,6 +41,10 @@ export function useSpeechAvatar(
     Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
 
   const stopSpeechPulse = useCallback(() => {
+    if (silentTimerRef.current !== null) {
+      window.clearTimeout(silentTimerRef.current);
+      silentTimerRef.current = null;
+    }
     if (speechPulseTimerRef.current !== null) {
       window.clearInterval(speechPulseTimerRef.current);
       speechPulseTimerRef.current = null;
@@ -85,7 +90,21 @@ export function useSpeechAvatar(
     (text: string, targetPostState: AvatarAnimationState = "idle") => {
       stopSpeechPulse();
       if (typeof window === "undefined" || !("speechSynthesis" in window) || !voiceEnabled) {
-        onStateChange(targetPostState);
+        // Muted: act the line out for about as long as it takes to read, then settle
+        if (targetPostState === "happy") {
+          onStateChange("happy");
+          return;
+        }
+        let beat = 0;
+        onStateChange("talking");
+        speechPulseTimerRef.current = window.setInterval(() => {
+          beat += 0.55;
+          mouthEnergyRef.current = 0.2 + 0.55 * Math.abs(Math.sin(beat) * Math.cos(beat * 0.43));
+        }, 45);
+        silentTimerRef.current = window.setTimeout(() => {
+          stopSpeechPulse();
+          onStateChange("idle");
+        }, Math.min(6000, 900 + text.length * 35));
         return;
       }
 
@@ -130,6 +149,15 @@ export function useSpeechAvatar(
       window.speechSynthesis.speak(utterance);
     },
     [onStateChange, stopSpeechPulse, voiceEnabled]
+  );
+
+  /** Muting also stops whatever he is saying right now. */
+  const changeVoice = useCallback(
+    (enabled: boolean) => {
+      setVoiceEnabled(enabled);
+      if (!enabled && isSpeaking) window.speechSynthesis.cancel();
+    },
+    [isSpeaking]
   );
 
   const toggleListening = useCallback(() => {
@@ -190,7 +218,7 @@ export function useSpeechAvatar(
 
   return {
     voiceEnabled,
-    setVoiceEnabled,
+    setVoiceEnabled: changeVoice,
     isSpeaking,
     isListening,
     micSupported,

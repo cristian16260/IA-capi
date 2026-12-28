@@ -1,4 +1,4 @@
-# Capi — Vendedor Virtual IA (Avatar 2.5D / 3D)
+# Capi — Vendedor Virtual IA (Avatar 2D / 3D)
 
 Asistente de ventas conversacional con rostro de **capibara** diseñado para atender clientes en español (texto y voz), responder **únicamente con información real del catálogo** (sin alucinaciones ni precios inventados), gestionar múltiples productos y cantidades en un carrito de compras por sesión y guiar al usuario hasta confirmar su pedido y el monto total a cobrar.
 
@@ -19,15 +19,15 @@ Asistente de ventas conversacional con rostro de **capibara** diseñado para ate
 
 ## Tecnologías utilizadas
 
-### Frontend (Interfaz Web y Avatar 3D Blender / 2.5D)
-- **React 18 + TypeScript + Vite:** Interfaz reactiva con chat en vivo, micrófono, ticket de pedido editable y selector de fuente de datos.
+### Frontend (Interfaz Web y Avatar 3D Blender / 2D)
+- **React 18 + TypeScript + Vite:** Interfaz reactiva con chat en vivo, micrófono, ticket de pedido editable y catálogo con buscador. Con `?dev` en la URL aparecen las herramientas internas (fuente de datos, estados del avatar y prueba de voz).
 - **Three.js (`@react-three/fiber` + `@react-three/drei`):**
-  - **Modo `3D Blender` (activo por defecto):** Carga el modelo orgánico [capybara.glb](frontend/public/models/capybara.glb) generado con **Blender 5.3** (`useGLTF` + `useAnimations`), con esqueleto completo, 4 clips de animación (`Idle`, `Listening`, `Talking`, `Happy`) y *Shape Keys* reales (`mouthOpen`, `mouthO`, `mouthSmile`, `eyeBlink`) para *lip-sync* y parpadeo.
-  - **Modo `2.5D`:** Rig animado estilo Live2D directamente sobre la ilustración del capibara ([capybara-25d.png](frontend/public/assets/capybara-25d.png)) con capas faciales independientes (párpados y mentón móvil) y deformación suave de vértices en tiempo real.
+  - **Modo `3D Blender` (por defecto en computadoras):** Carga [capybara.glb](frontend/public/models/capybara.glb), generado con **Blender 5.3**, con 5 clips (`Greeting`, `Idle`, `Listening`, `Talking`, `Happy`) y *Shape Keys* de boca (`mouthOpen`, `mouthO`, `mouthWide`, `mouthSmile`). La mirada, el parpadeo, las cejas y el giro de cabeza se calculan en vivo en [CapybaraGlb.tsx](frontend/src/components/CapybaraGlb.tsx). El pelaje por capas y la trama de la tela se generan por shader en [capiMaterials.ts](frontend/src/components/capiMaterials.ts).
+  - **Modo `2D`:** Marioneta vectorial SVG ([Capybara2D.tsx](frontend/src/components/Capybara2D.tsx)) con el mismo traje: brazos articulados, boca paramétrica, mirada, parpadeo y capas de profundidad. No usa WebGL ni imágenes, así que sirve como versión ligera y es la que se abre primero en celulares. El motor 3D solo se descarga si se elige el 3D.
 - **Web Speech API (`SpeechSynthesis` / `SpeechRecognition`) + Web Audio API (`AnalyserNode`):** Voz y escucha en español en el navegador, con canal listo para audio neuronal en streaming.
 
 ### Pipeline de Modelado 3D (Blender + Python)
-- **Blender 5.3 (`bpy`) + [build_capybara_glb.py](scripts/build_capybara_glb.py):** Script reproducible que construye el cuerpo orgánico continuo (*Voxel Remesh* + suavizado), pinta los colores en vértices, ajusta el chaleco/cuello/corbata por *raycast*, crea los *Shape Keys* faciales y las animaciones esqueléticas, guardando tanto el editable [capybara.blend](assets/capybara.blend) como el exportado web [capybara.glb](frontend/public/models/capybara.glb).
+- **Blender 5.3 (`bpy`) + [build_capybara_glb.py](scripts/build_capybara_glb.py):** Script reproducible que esculpe cuerpo, cara y ropa con campos de distancia (numpy + OpenVDB) a partir de las medidas de la ilustración, pinta color y oclusión en los vértices, y crea los *Shape Keys*, el esqueleto y las animaciones. Guarda el editable [capybara.blend](assets/capybara.blend) y el exportado web [capybara.glb](frontend/public/models/capybara.glb). Con `-- --preview CARPETA` también renderiza vistas previas.
 
 ### Backend (API, Catálogo Dual, Carrito y Adaptador IA)
 - **Python 3.12 + FastAPI + Uvicorn:** API REST rápida y tipada con **Pydantic v2** y **Pydantic Settings**.
@@ -63,15 +63,19 @@ Avatar-IA/
 │   └── tests/                     # Pruebas automatizadas con pytest
 └── frontend/
     ├── public/
-    │   ├── assets/                # Texturas y capas faciales del avatar 2.5D
+    │   ├── assets/                # Texturas y capas faciales del avatar 2.5D anterior
     │   └── models/capybara.glb    # Modelo 3D riggeado exportado desde Blender
     └── src/
-        ├── App.tsx                # UI de chat, ticket en vivo y controles
+        ├── App.tsx                # Pantalla principal: avatar, chat y pedido
         ├── hooks/useSpeechAvatar.ts
         └── components/
-            ├── Stage3D.tsx        # Escenario Three.js (selector 3D Blender / 2.5D)
+            ├── Stage3D.tsx        # Escenario Three.js del modo 3D
             ├── CapybaraGlb.tsx    # Cargador GLB con animaciones y Shape Keys de voz
-            ├── Capybara25D.tsx    # Rig 2.5D con deformación, parpadeo y lip-sync
+            ├── Capybara2D.tsx     # Marioneta vectorial SVG con gestos y lip-sync
+            ├── CatalogModal.tsx   # Catálogo con buscador
+            ├── DevPanel.tsx       # Herramientas internas (?dev)
+            ├── capiMaterials.ts   # Shaders de pelaje y tela del 3D
+            ├── Capybara25D.tsx    # Rig 2.5D anterior (ya no se usa)
             └── Capybara3D.tsx     # Modelo 3D geométrico procedural alternativo
 ```
 
