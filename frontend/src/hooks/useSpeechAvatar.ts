@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { playPcmStream, unlockAudio, type PcmPlayback } from "../audio/pcmPlayer";
 import type { AvatarAnimationState } from "../types";
 
 interface SpeechRecognitionInstance {
@@ -29,9 +30,8 @@ export function useSpeechAvatar(
 
   // Ref read at 60 FPS inside Three.js useFrame without causing React re-renders
   const mouthEnergyRef = useRef(0);
-  const analyserRef = useRef<AnalyserNode | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const freqBufferRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
+  const playbackRef = useRef<PcmPlayback | null>(null);
+  const requestRef = useRef<AbortController | null>(null);
   const speechPulseTimerRef = useRef<number | null>(null);
   const silentTimerRef = useRef<number | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
@@ -52,44 +52,36 @@ export function useSpeechAvatar(
     mouthEnergyRef.current = 0;
   }, []);
 
-  /**
-   * Ready for real cloud audio streams (Gemini Live / OpenAI Realtime / ElevenLabs):
-   * attach any HTMLAudioElement so the 3D mouth follows real audio frequencies.
-   */
-  const attachAudioElement = useCallback((audioEl: HTMLAudioElement) => {
-    if (!audioCtxRef.current) {
-      audioCtxRef.current = new AudioContext();
-    }
-    const ctx = audioCtxRef.current;
-    const source = ctx.createMediaElementSource(audioEl);
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 128;
-    source.connect(analyser);
-    analyser.connect(ctx.destination);
-    analyserRef.current = analyser;
-    freqBufferRef.current = new Uint8Array(analyser.frequencyBinCount) as Uint8Array<ArrayBuffer>;
+  /** Silences everything: the natural voice, one still loading, and the browser voice. */
+  const stopVoice = useCallback(() => {
+    requestRef.current?.abort();
+    requestRef.current = null;
+    playbackRef.current?.stop();
+    playbackRef.current = null;
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    stopSpeechPulse();
+    setIsSpeaking(false);
+  }, [stopSpeechPulse]);
+
+  // The first tap or key press unlocks sound for the rest of the visit
+  useEffect(() => {
+    const unlock = () => void unlockAudio();
+    window.addEventListener("pointerdown", unlock, { once: true });
+    window.addEventListener("keydown", unlock, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
   }, []);
 
-  const sampleMouthEnergy = useCallback((): number => {
-    if (analyserRef.current && freqBufferRef.current) {
-      analyserRef.current.getByteFrequencyData(freqBufferRef.current);
-      let sum = 0;
-      const len = Math.min(20, freqBufferRef.current.length);
-      for (let i = 0; i < len; i++) {
-        sum += freqBufferRef.current[i];
-      }
-      const norm = sum / (len * 255);
-      if (norm > 0.03) {
-        mouthEnergyRef.current = Math.min(1, norm * 2.2);
-      }
-    }
-    return mouthEnergyRef.current;
-  }, []);
+  const sampleMouthEnergy = useCallback(
+    (): number => playbackRef.current?.level() ?? mouthEnergyRef.current,
+    []
+  );
 
-  const speak = useCallback(
+  const speakWithBrowser = useCallback(
     (text: string, targetPostState: AvatarAnimationState = "idle") => {
-      stopSpeechPulse();
-      if (typeof window === "undefined" || !("speechSynthesis" in window) || !voiceEnabled) {
+      if (!("speechSynthesis" in window) || !voiceEnabled) {
         // Muted: act the line out for about as long as it takes to read, then settle
         if (targetPostState === "happy") {
           onStateChange("happy");
@@ -108,7 +100,6 @@ export function useSpeechAvatar(
         return;
       }
 
-      window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = "es-ES";
       utterance.rate = 1.03;
@@ -145,19 +136,56 @@ export function useSpeechAvatar(
       };
 
       utterance.onend = finish;
-      utterance.onerror = finish;
+      utterance.onerror = (event) => {
+        // Cancelled on purpose: whoever cancelled already set the next state
+        if (event.error !== "canceled" && event.error !== "interrupted") finish();
+      };
       window.speechSynthesis.speak(utterance);
     },
     [onStateChange, stopSpeechPulse, voiceEnabled]
+  );
+
+  /** Uses Capi's natural voice when the server offers one, else the browser's. */
+  const speak = useCallback(
+    async (text: string, targetPostState: AvatarAnimationState = "idle", speechId?: string | null) => {
+      stopVoice();
+      if (!speechId || !voiceEnabled) {
+        speakWithBrowser(text, targetPostState);
+        return;
+      }
+      const request = new AbortController();
+      requestRef.current = request;
+      try {
+        const playback = await playPcmStream(`/api/speech/${speechId}`, request.signal, () => {
+          playbackRef.current = null;
+          setIsSpeaking(false);
+          onStateChange(targetPostState === "happy" ? "happy" : "idle");
+        });
+        if (request.signal.aborted) {
+          playback.stop();
+          return;
+        }
+        playbackRef.current = playback;
+        setIsSpeaking(true);
+        onStateChange("talking");
+      } catch (err) {
+        if (request.signal.aborted) return;
+        console.warn("Voz natural no disponible, uso la del navegador", err);
+        speakWithBrowser(text, targetPostState);
+      }
+    },
+    [onStateChange, speakWithBrowser, stopVoice, voiceEnabled]
   );
 
   /** Muting also stops whatever he is saying right now. */
   const changeVoice = useCallback(
     (enabled: boolean) => {
       setVoiceEnabled(enabled);
-      if (!enabled && isSpeaking) window.speechSynthesis.cancel();
+      if (enabled) return;
+      stopVoice();
+      if (isSpeaking) onStateChange("idle");
     },
-    [isSpeaking]
+    [isSpeaking, onStateChange, stopVoice]
   );
 
   const toggleListening = useCallback(() => {
@@ -171,11 +199,7 @@ export function useSpeechAvatar(
       return;
     }
 
-    if ("speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-      stopSpeechPulse();
-      setIsSpeaking(false);
-    }
+    stopVoice();
 
     const rec = new RecCtor();
     rec.lang = "es-ES";
@@ -204,17 +228,14 @@ export function useSpeechAvatar(
     setIsListening(true);
     onStateChange("listening");
     rec.start();
-  }, [isListening, onStateChange, onTranscriptReady, stopSpeechPulse]);
+  }, [isListening, onStateChange, onTranscriptReady, stopVoice]);
 
   useEffect(() => {
     return () => {
-      stopSpeechPulse();
-      if ("speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopVoice();
       recognitionRef.current?.stop();
     };
-  }, [stopSpeechPulse]);
+  }, [stopVoice]);
 
   return {
     voiceEnabled,
@@ -222,9 +243,7 @@ export function useSpeechAvatar(
     isSpeaking,
     isListening,
     micSupported,
-    mouthEnergyRef,
     sampleMouthEnergy,
-    attachAudioElement,
     speak,
     toggleListening,
   };

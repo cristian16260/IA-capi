@@ -124,7 +124,7 @@ export default function App() {
       setInput("");
 
       try {
-        const res = await api.sendChat(sessionId, trimmed);
+        const res = await api.sendChat(sessionId, trimmed, voiceEnabled);
         setCart(res.cart);
         setMessages((prev) => [
           ...prev,
@@ -135,7 +135,7 @@ export default function App() {
             referencedProducts: res.referenced_products,
           },
         ]);
-        speak(res.reply_text, res.avatar_state);
+        speak(res.reply_text, res.avatar_state, res.speech_id);
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : "Error procesando mensaje");
         setAvatarState("idle");
@@ -143,7 +143,7 @@ export default function App() {
         setBusy(false);
       }
     },
-    [busy, sessionId, speak]
+    [busy, sessionId, speak, voiceEnabled]
   );
 
   useEffect(() => {
@@ -231,7 +231,7 @@ export default function App() {
         ...prev,
         { id: `c-${Date.now()}`, sender: "capi", text: confirmMsg },
       ]);
-      speak(confirmMsg, "happy");
+      speak(confirmMsg, "happy", confirmed.speech_id);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "No se pudo confirmar el pedido");
     }
@@ -272,7 +272,7 @@ export default function App() {
         <DevPanel
           health={health}
           onState={setAvatarState}
-          onTestVoice={() => speak("¡Hola! Estoy listo para ayudarte con tu compra.", "idle")}
+          onTestVoice={() => speak("¡Hola! Soy Capi. Estoy listo para ayudarte con tu compra.", "idle", "demo")}
           onSwitchSource={(source) => void handleSwitchSource(source)}
         />
       )}

@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
+from app.speech import SpeechService, spoken_text
 
 
 def _make_client(tmp_path: Path, source: str = "excel") -> TestClient:
@@ -14,6 +15,7 @@ def _make_client(tmp_path: Path, source: str = "excel") -> TestClient:
         excel_catalog_path=str(tmp_path / "catalogo.xlsx"),
         database_url=f"sqlite:///{(tmp_path / 'catalogo.db').as_posix()}",
         ai_provider="mock",
+        gemini_api_key="",
     )
     app = create_app(settings)
     return TestClient(app)
@@ -105,3 +107,49 @@ def test_ai_failure_returns_friendly_error(tmp_path: Path) -> None:
     assert res.status_code == 503
     assert "Capi no pudo responder" in res.json()["detail"]
     assert "secreta" not in res.text
+
+
+def test_speech_reads_prices_and_codes_naturally() -> None:
+    assert spoken_text("Cuesta **S/ 65.00**.") == "Cuesta 65 soles."
+    assert spoken_text("Son S/ 1,250.50 en total") == "Son 1250 soles con 50 en total"
+    assert spoken_text("Tu código es CAP-1A2B3C") == "Tu código es CAP, 1 A 2 B 3 C"
+
+
+def test_speech_only_speaks_known_lines_and_fails_cleanly(tmp_path: Path) -> None:
+    client = _make_client(tmp_path, "excel")
+    # Without a key the browser voice is used
+    chat = client.post("/api/chat", json={"session_id": "v", "message": "hola"}).json()
+    assert chat["speech_id"] is None
+    assert client.get("/api/speech/demo").status_code == 404
+
+    speech = SpeechService("clave-de-prueba", "modelo", "voz")
+    client.app.state.container.speech = speech
+
+    async def fake(text: str):
+        yield text.encode()
+        yield b"!"
+
+    speech.stream = fake
+    chat = client.post("/api/chat", json={"session_id": "v", "message": "hola"}).json()
+    assert client.get(f"/api/speech/{chat['speech_id']}").text == chat["reply_text"] + "!"
+    assert client.get("/api/speech/inventado").status_code == 404
+
+    async def broken(text: str):
+        raise RuntimeError("sin cuota")
+        yield b""
+
+    speech.stream = broken
+    assert client.get("/api/speech/demo").status_code == 503
+
+
+def test_small_catalog_travels_in_the_prompt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    executor = _make_client(tmp_path, "excel").app.state.container.executor
+    assert "P003 | Llavero Capibara Naranja" in executor.system_prompt()
+    assert "buscar_productos" not in [t["name"] for t in executor.tool_definitions()]
+    named = executor.products_mentioned("Tengo la lámpara LED de capibara suave y la Taza Capibara Relax", [])
+    assert [p.id for p in named] == ["P008", "P001"]
+
+    # Big stores search instead of sending everything
+    monkeypatch.setattr("app.ai.tools.MAX_INLINE_PRODUCTS", 5)
+    assert "P003 |" not in executor.system_prompt()
+    assert "buscar_productos" in [t["name"] for t in executor.tool_definitions()]

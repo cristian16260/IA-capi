@@ -10,6 +10,9 @@ class AIProvider(ABC):
 
     provider_name: str = "base"
 
+    def warm_up(self) -> None:
+        """Optional hook to get ready when a customer opens the page."""
+
     @abstractmethod
     async def generate_reply(self, session_id: str, user_message: str) -> ChatResponse:
         """Process a customer turn, execute catalog/cart tools, and return structured reply."""

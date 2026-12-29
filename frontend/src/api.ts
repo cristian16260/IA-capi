@@ -37,9 +37,9 @@ export const api = {
     requestJson<CartSummary>(`/cart/${sessionId}`, { method: "DELETE" }),
   confirmCart: (sessionId: string) =>
     requestJson<CartSummary>(`/cart/${sessionId}/confirm`, { method: "POST" }),
-  sendChat: (sessionId: string, message: string) =>
+  sendChat: (sessionId: string, message: string, voice: boolean) =>
     requestJson<ChatResponse>("/chat", {
       method: "POST",
-      body: JSON.stringify({ session_id: sessionId, message }),
+      body: JSON.stringify({ session_id: sessionId, message, voice }),
     }),
 };

@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     ai_provider: Literal["mock", "gemini", "openai"] = "mock"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
+    # Capi's voice (uses GEMINI_API_KEY). Leave gemini_tts_voice empty to use the browser voice
+    gemini_live_model: str = "gemini-live-1"
+    gemini_tts_model: str = "gemini-3.8-flash-lite-tts"
+    gemini_tts_voice: str = "es-419-podcaster-14"
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
 

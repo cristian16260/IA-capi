@@ -1,10 +1,11 @@
 """Canonical sales tools, prompt, and executor shared by all AI providers."""
 
 import json
+import re
 from typing import Any
 
 from app.cart.service import CartService
-from app.catalog.base import CatalogProvider
+from app.catalog.base import CatalogProvider, normalize_text
 from app.models import Product, ToolActionLog
 
 SALES_SYSTEM_PROMPT = """Eres "Capi", un amable, simpático y carismático vendedor virtual con forma de capibara 3D.
@@ -17,7 +18,12 @@ REGLAS ESTRICTAS:
 6. Al validar el pedido, menciona el resumen claro de los productos, cantidades y el monto total exacto a cobrar, preguntando si está todo bien para confirmarlo o si desea añadir algo más.
 7. Aquí solo se registra el pedido: no se cobra. No pidas datos de pago ni digas que el pago se hizo.
 8. Tu respuesta se lee en voz alta: escribe texto corrido, sin asteriscos, listas ni emojis. Los precios, cantidades y códigos van siempre en cifras y copiados tal cual (S/ 65.00, CAP-1A2B3C).
-9. Antes de hablar de cualquier producto, usa buscar_productos en ese mismo turno. Nunca respondas "déjame buscar" ni afirmes que hay algo sin haberlo visto en el resultado."""
+9. Nunca respondas "déjame buscar" ni afirmes que hay algo que no aparece en el catálogo.
+10. "El primero", "el segundo", etc. se refieren al orden en que TÚ nombraste los productos en tu último mensaje, nunca al orden del catálogo.
+11. Nunca digas los id (P001) ni los sku (CAP-001) de los productos."""
+
+# Up to this size the whole catalog travels in the prompt, which saves a slow search round trip
+MAX_INLINE_PRODUCTS = 40
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
@@ -95,6 +101,55 @@ class SalesToolExecutor:
         self.catalog = catalog
         self.cart = cart
         self.currency_symbol = currency_symbol
+
+    def _catalog_fits(self) -> bool:
+        return len(self.catalog.list_products()) <= MAX_INLINE_PRODUCTS
+
+    def system_prompt(self) -> str:
+        """Sales rules plus, for small stores, the live catalog."""
+        if not self._catalog_fits():
+            return (
+                f"{SALES_SYSTEM_PROMPT}\n12. Antes de hablar de cualquier producto, "
+                "usa buscar_productos en ese mismo turno."
+            )
+        rows = "\n".join(
+            f"{p.id} | {p.name} | {p.category} | {self.currency_symbol} {p.price:.2f} | "
+            f"stock {p.stock} | {p.description}"
+            for p in self.catalog.list_products()
+        )
+        return (
+            f"{SALES_SYSTEM_PROMPT}\n\nCATÁLOGO COMPLETO Y ACTUAL "
+            f"(id | nombre | categoría | precio | stock | descripción):\n{rows}"
+        )
+
+    def tool_definitions(self) -> list[dict[str, Any]]:
+        if not self._catalog_fits():
+            return TOOL_DEFINITIONS
+        return [tool for tool in TOOL_DEFINITIONS if tool["name"] != "buscar_productos"]
+
+    def products_mentioned(self, reply: str, searched: list[Product]) -> list[Product]:
+        """Products to show under a reply: the ones it names, in that order."""
+        said = re.findall(r"[a-z0-9]+", normalize_text(reply))
+        products = self.catalog.list_products()
+        names = [set(re.findall(r"[a-z0-9]+", normalize_text(p.name))) for p in products]
+        # Words in every name ("capibara") identify nothing; the rest must all be said
+        common = set.intersection(*names) if len(names) > 1 else set()
+        named = [
+            (min(said.index(word) for word in words), p)
+            for p, words in zip(products, (n - common for n in names))
+            if words and words <= set(said)
+        ]
+        found = [p for _, p in sorted(named, key=lambda n: n[0])]
+        return found or searched
+
+    def confirmation_reply(self, session_id: str) -> str:
+        """Exact goodbye for a confirmed order, so its code and total never depend on the AI."""
+        cart = self.cart.get_summary(session_id)
+        items = ", ".join(f"{i.quantity} {i.name}" for i in cart.items)
+        return (
+            f"¡Listo! Tu pedido quedó confirmado con el código {cart.order_code}: {items}. "
+            f"El total es {self.currency_symbol} {cart.total_amount:.2f}. ¡Muchas gracias por tu compra!"
+        )
 
     def execute(
         self,

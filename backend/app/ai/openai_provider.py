@@ -6,7 +6,7 @@ from typing import Any
 from openai import OpenAI
 
 from app.ai.base import AIProvider
-from app.ai.tools import SALES_SYSTEM_PROMPT, TOOL_DEFINITIONS, SalesToolExecutor
+from app.ai.tools import SalesToolExecutor
 from app.models import AvatarAnimationState, ChatResponse, Product, ToolActionLog
 
 
@@ -23,8 +23,7 @@ class OpenAIAIProvider(AIProvider):
         self.executor = executor
         self._histories: dict[str, list[dict[str, Any]]] = {}
 
-    @staticmethod
-    def _openai_tools() -> list[dict[str, Any]]:
+    def _openai_tools(self) -> list[dict[str, Any]]:
         return [
             {
                 "type": "function",
@@ -34,13 +33,14 @@ class OpenAIAIProvider(AIProvider):
                     "parameters": tool["parameters"],
                 },
             }
-            for tool in TOOL_DEFINITIONS
+            for tool in self.executor.tool_definitions()
         ]
 
     async def generate_reply(self, session_id: str, user_message: str) -> ChatResponse:
         history = self._histories.setdefault(
-            session_id, [{"role": "system", "content": SALES_SYSTEM_PROMPT}]
+            session_id, [{"role": "system", "content": ""}]
         )
+        history[0]["content"] = self.executor.system_prompt()
         history.append({"role": "user", "content": user_message})
 
         action_logs: list[ToolActionLog] = []
@@ -105,7 +105,7 @@ class OpenAIAIProvider(AIProvider):
             reply_text=reply_text,
             avatar_state=avatar_state,
             cart=cart,
-            referenced_products=referenced,
+            referenced_products=self.executor.products_mentioned(reply_text, referenced),
             tool_actions=action_logs,
             provider_used=self.provider_name,
         )

@@ -28,6 +28,7 @@ export interface CartSummary {
   currency_symbol: string;
   status: "open" | "confirmed";
   order_code: string | null;
+  speech_id?: string | null;
 }
 
 export interface ToolActionLog {
@@ -44,6 +45,7 @@ export interface ChatResponse {
   referenced_products: Product[];
   tool_actions: ToolActionLog[];
   provider_used: string;
+  speech_id?: string | null;
 }
 
 export interface HealthResponse {

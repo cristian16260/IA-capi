@@ -4,6 +4,7 @@ import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app.ai.factory import get_ai_provider
@@ -12,6 +13,7 @@ from app.cart.service import CartService
 from app.catalog.factory import get_catalog_provider, sync_excel_to_database
 from app.config import Settings, get_settings
 from app.models import CartItemMutationRequest, CartSummary, ChatRequest, ChatResponse, Product
+from app.speech import SpeechService
 
 
 logger = logging.getLogger("uvicorn.error")
@@ -30,6 +32,12 @@ class AppContainer:
         self.cart = CartService(self.catalog, currency_symbol=settings.currency_symbol)
         self.executor = SalesToolExecutor(self.catalog, self.cart, settings.currency_symbol)
         self.ai = get_ai_provider(settings, self.executor)
+        self.speech = SpeechService(
+            settings.gemini_api_key,
+            settings.gemini_tts_model,
+            settings.gemini_tts_voice,
+            settings.gemini_live_model,
+        )
 
     def switch_catalog_source(self, source: str) -> str:
         normalized = source.lower().strip()
@@ -48,6 +56,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         yield
+        container.speech.close()
 
     app = FastAPI(
         title="Avatar-IA Capibara Vendedor API",
@@ -64,7 +73,8 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.state.container = container
 
     @app.get("/api/health")
-    def health() -> dict:
+    async def health() -> dict:
+        container.ai.warm_up()
         return {
             "status": "ok",
             "catalog_source": container.catalog.source_name,
@@ -125,18 +135,49 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         ok, msg, summary = container.cart.confirm_order(session_id)
         if not ok:
             raise HTTPException(status_code=400, detail=msg)
+        summary.speech_id = container.speech.register(
+            f"¡Pedido confirmado! Tu total es {summary.currency_symbol} {summary.total_amount:.2f}. "
+            "¡Muchas gracias por tu compra!"
+        )
         return summary
 
     @app.post("/api/chat", response_model=ChatResponse)
     async def chat(payload: ChatRequest) -> ChatResponse:
+        if payload.voice:
+            container.speech.warm_up()
         try:
-            return await container.ai.generate_reply(payload.session_id, payload.message)
+            response = await container.ai.generate_reply(payload.session_id, payload.message)
         except Exception as exc:
             logger.exception("AI provider '%s' failed", container.ai.provider_name)
             raise HTTPException(
                 status_code=503,
                 detail="Capi no pudo responder en este momento. Inténtalo otra vez en unos segundos.",
             ) from exc
+        response.speech_id = container.speech.register(response.reply_text)
+        return response
+
+    @app.get("/api/speech/{speech_id}")
+    async def speech(speech_id: str) -> StreamingResponse:
+        text = container.speech.text_for(speech_id)
+        if text is None or not container.speech.enabled:
+            raise HTTPException(status_code=404, detail="Audio no disponible.")
+        audio = container.speech.stream(text)
+        try:
+            # Wait for the first sound: a failure here can still become a clean error
+            first = await anext(audio)
+        except Exception as exc:
+            logger.warning("Speech failed, the browser voice will be used: %s", exc)
+            raise HTTPException(status_code=503, detail="Voz no disponible.") from exc
+
+        async def body():
+            yield first
+            try:
+                async for chunk in audio:
+                    yield chunk
+            except Exception as exc:
+                logger.warning("Speech was cut short: %s", exc)
+
+        return StreamingResponse(body(), media_type="audio/L16", headers={"Cache-Control": "no-store"})
 
     return app
 

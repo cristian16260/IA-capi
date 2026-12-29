@@ -41,6 +41,7 @@ class CartSummary(BaseModel):
     currency_symbol: str = "S/"
     status: Literal["open", "confirmed"] = "open"
     order_code: str | None = None
+    speech_id: str | None = None
 
 
 class ChatRequest(BaseModel):
@@ -48,6 +49,7 @@ class ChatRequest(BaseModel):
 
     session_id: str = Field(min_length=1, max_length=128)
     message: str = Field(min_length=1, max_length=2000)
+    voice: bool = False
 
 
 class ToolActionLog(BaseModel):
@@ -68,6 +70,7 @@ class ChatResponse(BaseModel):
     referenced_products: list[Product] = Field(default_factory=list)
     tool_actions: list[ToolActionLog] = Field(default_factory=list)
     provider_used: str
+    speech_id: str | None = None
 
 
 class CartItemMutationRequest(BaseModel):
