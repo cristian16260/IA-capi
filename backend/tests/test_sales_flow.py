@@ -1,6 +1,7 @@
 """Tests for Excel/DB catalog switching, cart calculations, and sales chat flow."""
 
 from pathlib import Path
+import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
@@ -73,3 +74,34 @@ def test_conversational_multi_product_order_and_exact_totals(tmp_path: Path) -> 
     assert confirmed_cart["status"] == "confirmed"
     assert confirmed_cart["order_code"].startswith("CAP-")
     assert confirmed_cart["total_amount"] == 165.0
+
+
+@pytest.mark.parametrize("source", ["excel", "database"])
+def test_search_understands_plurals_and_accents(tmp_path: Path, source: str) -> None:
+    client = _make_client(tmp_path, source)
+    for query, expected in [
+        ("llaveros", "P003"),
+        ("peluches", "P002"),
+        ("tazas para café", "P001"),
+        ("lamparas", "P008"),
+        ("CAP-006", "P006"),
+    ]:
+        found = client.get("/api/catalog", params={"q": query}).json()
+        assert found and found[0]["id"] == expected, query
+    assert client.get("/api/catalog", params={"q": "zapatillas"}).json() == []
+    only_keyring = client.get("/api/catalog", params={"q": "llavero capibara"}).json()
+    assert [p["id"] for p in only_keyring] == ["P003"]
+    assert len(client.get("/api/catalog", params={"q": "capibara"}).json()) == 8
+
+
+def test_ai_failure_returns_friendly_error(tmp_path: Path) -> None:
+    client = _make_client(tmp_path, "excel")
+
+    async def broken(*_args: object) -> None:
+        raise RuntimeError("clave secreta 123")
+
+    client.app.state.container.ai.generate_reply = broken
+    res = client.post("/api/chat", json={"session_id": "x", "message": "hola"})
+    assert res.status_code == 503
+    assert "Capi no pudo responder" in res.json()["detail"]
+    assert "secreta" not in res.text

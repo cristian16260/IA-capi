@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     # AI provider configuration ("mock" | "gemini" | "openai")
     ai_provider: Literal["mock", "gemini", "openai"] = "mock"
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
 

@@ -14,7 +14,10 @@ REGLAS ESTRICTAS:
 3. Si el producto o dato no existe en el catálogo, dilo honestamente y ofrece productos similares que sí existan.
 4. Cuando el cliente consulte por varios productos, recuérdalos en la conversación para entender frases como "dame 2 del segundo y 1 del primero".
 5. Después de responder una duda o agregar productos, guía amablemente al cliente: pregúntale si desea agregar ese producto, consultar otro, o si desea confirmar su pedido.
-6. Al validar el pedido, menciona el resumen claro de los productos, cantidades y el monto total exacto a cobrar, preguntando si está todo bien para pagar o si desea añadir algo más."""
+6. Al validar el pedido, menciona el resumen claro de los productos, cantidades y el monto total exacto a cobrar, preguntando si está todo bien para confirmarlo o si desea añadir algo más.
+7. Aquí solo se registra el pedido: no se cobra. No pidas datos de pago ni digas que el pago se hizo.
+8. Tu respuesta se lee en voz alta: escribe texto corrido, sin asteriscos, listas ni emojis. Los precios, cantidades y códigos van siempre en cifras y copiados tal cual (S/ 65.00, CAP-1A2B3C).
+9. Antes de hablar de cualquier producto, usa buscar_productos en ese mismo turno. Nunca respondas "déjame buscar" ni afirmes que hay algo sin haberlo visto en el resultado."""
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
@@ -76,7 +79,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "name": "confirmar_pedido",
-        "description": "Confirma el pedido actual cuando el cliente aprueba su resumen y quiere proceder al pago.",
+        "description": "Confirma el pedido actual cuando el cliente aprueba su resumen.",
         "parameters": {
             "type": "object",
             "properties": {},
@@ -116,6 +119,9 @@ class SalesToolExecutor:
                 "currency": self.currency_symbol,
                 "products": [p.model_dump() for p in found],
             }
+            if not found:
+                # Lets the model offer real alternatives instead of guessing what is sold
+                result["productos_que_si_vendemos"] = [p.name for p in self.catalog.list_products()[:30]]
             summary = f"{len(found)} producto(s) encontrado(s) para '{query or 'todos'}'"
 
         elif tool_name == "agregar_al_carrito":

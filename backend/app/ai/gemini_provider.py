@@ -35,7 +35,8 @@ class GeminiAIProvider(AIProvider):
         return [types.Tool(function_declarations=declarations)]
 
     async def generate_reply(self, session_id: str, user_message: str) -> ChatResponse:
-        history = self._histories.setdefault(session_id, [])
+        # Work on a copy: if the API fails midway, the saved conversation stays valid
+        history = list(self._histories.get(session_id, []))
         history.append(types.Content(role="user", parts=[types.Part.from_text(text=user_message)]))
 
         action_logs: list[ToolActionLog] = []
@@ -49,12 +50,15 @@ class GeminiAIProvider(AIProvider):
 
         reply_text = "No pude generar una respuesta en este momento."
         for _ in range(6):
-            response = self.client.models.generate_content(
+            response = await self.client.aio.models.generate_content(
                 model=self.model,
                 contents=history,
                 config=config,
             )
-            candidate_content = response.candidates[0].content
+            candidate_content = response.candidates[0].content if response.candidates else None
+            if candidate_content is None or not candidate_content.parts:
+                history.append(types.Content(role="model", parts=[types.Part.from_text(text=reply_text)]))
+                break
             history.append(candidate_content)
 
             function_calls = response.function_calls or []
@@ -74,8 +78,14 @@ class GeminiAIProvider(AIProvider):
                 )
             history.append(types.Content(role="user", parts=tool_parts))
 
-        # Keep bounded conversation history
-        self._histories[session_id] = history[-24:]
+        # Keep bounded history, starting at a customer message: Gemini rejects a history
+        # that begins with a tool result whose call was cut off
+        start = max(0, len(history) - 24)
+        while start < len(history) and not (
+            history[start].role == "user" and history[start].parts and history[start].parts[0].text
+        ):
+            start += 1
+        self._histories[session_id] = history[start:]
         cart = self.executor.cart.get_summary(session_id)
         avatar_state: AvatarAnimationState = (
             "happy"

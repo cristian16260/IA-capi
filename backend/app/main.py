@@ -1,5 +1,6 @@
 """FastAPI application entrypoint for Avatar-IA Capybara Sales Assistant."""
 
+import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,6 +12,9 @@ from app.cart.service import CartService
 from app.catalog.factory import get_catalog_provider, sync_excel_to_database
 from app.config import Settings, get_settings
 from app.models import CartItemMutationRequest, CartSummary, ChatRequest, ChatResponse, Product
+
+
+logger = logging.getLogger("uvicorn.error")
 
 
 class CatalogSourceSwitchRequest(BaseModel):
@@ -125,7 +129,14 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
 
     @app.post("/api/chat", response_model=ChatResponse)
     async def chat(payload: ChatRequest) -> ChatResponse:
-        return await container.ai.generate_reply(payload.session_id, payload.message)
+        try:
+            return await container.ai.generate_reply(payload.session_id, payload.message)
+        except Exception as exc:
+            logger.exception("AI provider '%s' failed", container.ai.provider_name)
+            raise HTTPException(
+                status_code=503,
+                detail="Capi no pudo responder en este momento. Inténtalo otra vez en unos segundos.",
+            ) from exc
 
     return app
 
