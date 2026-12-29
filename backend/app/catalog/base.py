@@ -1,6 +1,7 @@
 """Base interface and sample seed data for catalog providers."""
 
 from abc import ABC, abstractmethod
+import re
 import unicodedata
 
 from app.models import Product
@@ -10,6 +11,63 @@ def normalize_text(value: str) -> str:
     """Lowercase and strip accents for resilient Spanish product search."""
     decomposed = unicodedata.normalize("NFD", value.lower())
     return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn").strip()
+
+
+_STOP_WORDS = {
+    "algo", "algun", "alguna", "con", "de", "del", "el", "en", "la", "las", "lo", "los",
+    "me", "para", "por", "que", "se", "su", "tu", "un", "una", "unos", "unas", "y", "o",
+}
+
+
+def _word_forms(word: str) -> set[str]:
+    """The word plus its possible singulars, so 'llaveros' finds 'Llavero'."""
+    forms = {word}
+    if word.endswith("s"):
+        forms.add(word[:-1])
+    if word.endswith("es"):
+        forms.add(word[:-2])
+    if word.endswith("ces"):
+        forms.add(word[:-3] + "z")
+    return {form for form in forms if form == word or len(form) >= 3}
+
+
+def rank_products(products: list[Product], query: str, limit: int) -> list[Product]:
+    """Products matching the query, best first. Shared by every catalog source."""
+    q = normalize_text(query)
+    if not q:
+        return products[:limit]
+
+    tokens = [t for t in re.findall(r"[a-z0-9-]+", q) if len(t) > 1 and t not in _STOP_WORDS]
+    # A word every product name has ("capibara" here) tells nothing apart, so it only
+    # counts when the customer typed nothing more specific
+    names = [re.findall(r"[a-z0-9-]+", normalize_text(p.name)) for p in products]
+    specific = [
+        t for t in tokens
+        if not all(any(w.startswith(tuple(_word_forms(t))) for w in words) for words in names)
+    ]
+    tokens = specific or tokens
+    scored: list[tuple[int, Product]] = []
+    for prod in products:
+        name = normalize_text(prod.name)
+        name_words = re.findall(r"[a-z0-9-]+", name)
+        other_words = re.findall(
+            r"[a-z0-9-]+",
+            normalize_text(f"{prod.id} {prod.sku} {prod.category} {prod.description}"),
+        )
+        score = 5 if q in name else 0
+        if q in (normalize_text(prod.id), normalize_text(prod.sku)):
+            score += 10
+        for token in tokens:
+            forms = tuple(_word_forms(token))
+            if any(word.startswith(forms) for word in name_words):
+                score += 3
+            elif any(word.startswith(forms) for word in other_words):
+                score += 1
+        if score > 0:
+            scored.append((score, prod))
+
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [prod for _, prod in scored[:limit]]
 
 
 SAMPLE_PRODUCTS: list[Product] = [

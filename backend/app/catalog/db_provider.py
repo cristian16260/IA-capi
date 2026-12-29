@@ -4,7 +4,7 @@ from pathlib import Path
 from sqlalchemy import Float, Integer, String, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
-from app.catalog.base import CatalogProvider, SAMPLE_PRODUCTS, normalize_text
+from app.catalog.base import CatalogProvider, SAMPLE_PRODUCTS, normalize_text, rank_products
 from app.models import Product
 
 
@@ -101,27 +101,4 @@ class DatabaseCatalogProvider(CatalogProvider):
         return None
 
     def search_products(self, query: str, limit: int = 8) -> list[Product]:
-        all_products = self.list_products()
-        q = normalize_text(query)
-        if not q:
-            return all_products[:limit]
-
-        tokens = [t for t in q.split() if len(t) > 1]
-        scored: list[tuple[int, Product]] = []
-        for prod in all_products:
-            haystack = normalize_text(
-                f"{prod.id} {prod.sku} {prod.name} {prod.category} {prod.description}"
-            )
-            score = 0
-            if q in normalize_text(prod.name):
-                score += 5
-            if q == normalize_text(prod.id) or q == normalize_text(prod.sku):
-                score += 10
-            for tok in tokens:
-                if tok in haystack:
-                    score += 2
-            if score > 0:
-                scored.append((score, prod))
-
-        scored.sort(key=lambda item: item[0], reverse=True)
-        return [prod for _, prod in scored[:limit]]
+        return rank_products(self.list_products(), query, limit)
